@@ -46,8 +46,9 @@ function Citations({ citations }: { citations: AiResult['citations'] }) {
 
 function useLanguage() {
   const [language, setLanguage] = useState<'id' | 'en'>('id');
-  useEffect(() => { if (isTauri()) void invoke<AiConfig>('ai_config').then(c => setLanguage(c.language)).catch(() => undefined); }, []);
-  return [language, setLanguage] as const;
+  const [savedConfig,setSavedConfig]=useState<AiConfig|null>(null);
+  useEffect(() => { if (isTauri()) void invoke<AiConfig>('ai_config').then(c => {setLanguage(c.language);setSavedConfig(c);}).catch(() => undefined); }, []);
+  return [language, setLanguage,savedConfig] as const;
 }
 
 function useAiNavigationGuard(busy: boolean, dirty: boolean) {
@@ -65,7 +66,7 @@ function useAiNavigationGuard(busy: boolean, dirty: boolean) {
 
 export default function Ai() {
   const { notify, refresh, navigate } = useApp();
-  const [language, setLanguage] = useLanguage();
+  const [language, setLanguage,savedConfig] = useLanguage();
   const [mode, setMode] = useState<'interactive' | 'direct'>('interactive');
   const [prompt, setPrompt] = useState('');
   const [sources, setSources] = useState<Source[]>([]);
@@ -104,6 +105,7 @@ export default function Ai() {
 
   return <div className="stack">
     <header className="page-header"><div><p className="eyebrow">BELAJAR DENGAN PEMAHAMAN</p><h1>AI Tutor</h1><p className="muted">Ruang untuk bertanya, menalar, dan memahami materi.</p></div><button className="button" onClick={() => navigate('settings')}>Pengaturan Gemini</button></header>
+    {savedConfig&&<p className="notice">Model tersimpan: {savedConfig.model||'belum dipilih'}. Key: {savedConfig.hasKey?'tersimpan di perangkat':'belum tersimpan'}. {savedConfig.freeTierConfirmed?'Free Tier telah Anda konfirmasi.':'Konfirmasikan Free Tier di Pengaturan.'} Status ini belum membuktikan akses atau keberhasilan generateContent; periksa jawaban dan model setelah mengirim.</p>}
     <div className="grid-2 ai-layout">
       <aside className="panel stack">
         <label className="field">Gaya bantuan<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}><option value="interactive">Tutor Interaktif</option><option value="direct">Jawaban Langsung</option></select></label>

@@ -51,8 +51,8 @@ Backup nyata dipulihkan ke folder baru dengan lampiran, CRC/hash/manifest diperi
 
 - ESLint dan TypeScript typecheck: lulus.
 - Vitest: 33 tes lulus.
-- Rust mas-core: 28 tes lulus termasuk HTTP loopback (dummy key, tidak menghubungi Google).
-- Playwright Chromium: 6 tes lulus pada penyimpanan IndexedDB development; bukan pengganti WebView2/SQLite native.
+- Rust mas-core: 29 tes lulus termasuk HTTP loopback (dummy key, tidak menghubungi Google).
+- Playwright Chromium: 7 tes lulus pada penyimpanan IndexedDB development; bukan pengganti WebView2/SQLite native.
 - Build frontend produksi: lulus. Chunk editor sekitar 937 kB belum terkompresi masih perlu optimasi.
 - npm audit: 0 kerentanan yang dilaporkan pada saat pemeriksaan, bukan jaminan bebas kerentanan.
 
@@ -61,3 +61,7 @@ Backup nyata dipulihkan ke folder baru dengan lampiran, CRC/hash/manifest diperi
 Workflow pada commit audit akan menjalankan ulang lint/types/tests/build, E2E browser, Rust core/native, dummy Credential Manager, pembuatan ikon AQIL AI, baseline installer Mas AI 0.1.0 dan installer AQIL AI 0.1.2. Smoke memasang baseline ke direktori eksplisit, menanam catatan/lampiran melalui kode lama, memasang versi baru, menguji startup, reinstall, uninstall, dan memeriksa isi data lama memakai kode baru. Hasil akhir harus dilihat pada run GitHub Actions dan `windows-smoke.json`; dokumen ini tidak mendahului hasil workflow.
 
 Nomor build, checksum, ukuran installer dan artefak berasal dari workflow, bukan ukuran source. Installer unsigned dapat memicu SmartScreen; jangan menonaktifkan keamanan Windows. Default folder/shortcut/Apps & Features saat rebranding perlu verifikasi manual. Pengukuran RAM seluruh WebView2, cold startup, aksesibilitas penuh, codec/media dan seluruh tombol di Windows nyata belum selesai diverifikasi. Jangan menganggap lolos compile berarti siap produksi.
+
+## Gerbang alur Gemini setelah restart
+
+Tambahan tes lengkap: key dummy tersimpan → models.list → pilih model → simpan pengaturan → tutup jendela → buka jendela baru → AI Tutor → jawaban simulasi generateContent, diikuti kegagalan 404 dan jaringan tanpa fallback. Rust juga menguji pilihan model di SQLite yang ditutup/dibuka ulang lalu menghasilkan jawaban dari server HTTP lokal. Lihat [GEMINI_VERIFY.md](GEMINI_VERIFY.md) untuk perbedaan key tersimpan, model terdaftar, akses generasi, dan jawaban Tutor setelah restart. **Keberhasilan generateContent dengan akun Google pengguna masih wajib diverifikasi secara manual; simulasi tidak menutup gerbang tersebut.**

@@ -114,6 +114,19 @@ async fn response_json(mut response: Response) -> Result<Value, String> {
         assert!(client.generate(&models[0].name,&json!({})).await.unwrap_err().contains("HTTP 404"));
         assert_eq!(handle.join().unwrap().len(),2);
     }
+    #[tokio::test] async fn persisted_selection_survives_store_restart_and_generates_answer() {
+        let (base,handle)=server(vec![(200,json!({"models":[{"name":"models/gemini-test","supportedGenerationMethods":["generateContent"]}]})),(200,json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Jawaban setelah restart"}]}}]}))]);
+        // Credential supplied only in memory by the test. Store receives no key.
+        let client=GeminiClient::build("dummy-key",&base,true).unwrap();
+        let available=client.models().await.unwrap();let dir=tempfile::tempdir().unwrap();
+        let mut store=crate::Store::open(dir.path()).unwrap();
+        store.put("settings",json!({"model":available[0].name,"language":"id","freeTierConfirmed":true}),Some("ai-configuration".into()),None,None).unwrap();drop(store);
+        let reopened=crate::Store::open(dir.path()).unwrap();let saved=reopened.get("settings","ai-configuration").unwrap();
+        assert_eq!(saved.data["model"],"models/gemini-test");assert!(saved.data.get("key").is_none());
+        let response=client.generate(saved.data["model"].as_str().unwrap(),&json!({"contents":[{"role":"user","parts":[{"text":"Apa itu gaya?"}]}]})).await.unwrap();
+        assert_eq!(ai::extract_response(&response).unwrap().0,"Jawaban setelah restart");
+        assert_eq!(handle.join().unwrap().last().unwrap(),"POST /v1beta/models/gemini-test:generateContent HTTP/1.1");
+    }
     #[tokio::test] async fn success_uses_exact_model_and_extracts_only_visible_answer() {
         let (base,handle)=server(vec![(200,json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"private reasoning"},{"text":"OK"}]}}]}))]);
         let body=GeminiClient::build("dummy-key",&base,true).unwrap().generate("models/gemini-test",&json!({})).await.unwrap();
