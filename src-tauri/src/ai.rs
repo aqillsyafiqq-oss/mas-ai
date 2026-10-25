@@ -1,22 +1,17 @@
 use crate::AppState;
 use mas_core::ai::{self, AiRequest, Citation, Material};
-use reqwest::{header::{HeaderMap, HeaderValue}, Client, Response};
+use mas_core::gemini::{GeminiClient, Model};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::State;
 
 const CONFIG_ID: &str = "ai-configuration";
-const API: &str = "https://generativelanguage.googleapis.com/v1beta";
 static GENERATING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiConfig { pub has_key: bool, pub model: String, pub free_tier_confirmed: bool, pub language: String }
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Model { pub name: String, pub display_name: String }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,52 +53,6 @@ fn load_config(state: &AppState) -> Result<AiConfig, String> {
     })
 }
 
-fn client(key: &str) -> Result<Client, String> {
-    let mut header = HeaderValue::from_str(key).map_err(|_| "Format API key tidak valid.")?;
-    header.set_sensitive(true);
-    let mut headers = HeaderMap::new(); headers.insert("x-goog-api-key", header);
-    Client::builder().default_headers(headers).timeout(Duration::from_secs(60))
-        .connect_timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none())
-        .build().map_err(|_| "Klien koneksi aman tidak dapat dibuat.".into())
-}
-
-fn network_error(error: reqwest::Error) -> String {
-    if error.is_timeout() { "Waktu tunggu Google habis. Periksa koneksi, lalu coba lagi.".into() }
-    else { "Tidak dapat menghubungi Google. Periksa koneksi internet atau firewall.".into() }
-}
-
-async fn json_response(mut response: Response) -> Result<Value, String> {
-    if !response.status().is_success() { return Err(ai::provider_error(response.status().as_u16()).into()); }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(network_error)? {
-        if bytes.len() + chunk.len() > 1_000_000 { return Err("Respons Google melebihi batas aman aplikasi.".into()); }
-        bytes.extend_from_slice(&chunk);
-    }
-    serde_json::from_slice(&bytes).map_err(|_| "Format respons Google tidak valid.".into())
-}
-
-async fn discover(key: &str) -> Result<Vec<Model>, String> {
-    let client = client(key)?;
-    let mut models = Vec::new();
-    let mut next = String::new();
-    for _ in 0..10 {
-        let mut request = client.get(format!("{API}/models")).query(&[("pageSize", "100")]);
-        if !next.is_empty() { request = request.query(&[("pageToken", next.as_str())]); }
-        let body = json_response(request.send().await.map_err(network_error)?).await?;
-        for model in body.get("models").and_then(Value::as_array).into_iter().flatten() {
-            let Some(name) = model.get("name").and_then(Value::as_str) else { continue; };
-            if !ai::validate_model(name) { continue; }
-            let supports = model.get("supportedGenerationMethods").and_then(Value::as_array)
-                .is_some_and(|methods| methods.iter().any(|v| v.as_str() == Some("generateContent")));
-            if supports { models.push(Model {name:name.to_owned(),display_name:model.get("displayName").and_then(Value::as_str).unwrap_or(name).chars().take(150).collect()}); }
-        }
-        next = body.get("nextPageToken").and_then(Value::as_str).unwrap_or("").to_owned();
-        if next.is_empty() { break; }
-    }
-    models.sort_by(|a,b|a.name.cmp(&b.name)); models.dedup_by(|a,b|a.name==b.name);
-    Ok(models)
-}
-
 #[tauri::command]
 pub fn ai_config(state: State<'_, AppState>) -> Result<AiConfig, String> { load_config(&state) }
 
@@ -140,21 +89,20 @@ pub fn ai_remove_key(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn ai_models() -> Result<Vec<Model>, String> {
-    discover(&read_key()?.ok_or("Simpan API key Gemini terlebih dahulu.")?).await
+    GeminiClient::new(&read_key()?.ok_or("Simpan API key Gemini terlebih dahulu.")?)?.models().await
 }
 
 // Explicit runtime validation; never sends notes or user prompts.
 #[tauri::command]
-pub async fn ai_probe_model(model: String) -> Result<String, String> {
+pub async fn ai_probe_model(model: String, free_tier_confirmed: bool) -> Result<String, String> {
+    ai::validate_probe(&model, free_tier_confirmed)?;
     if !ai::validate_model(&model) { return Err("Pilih model yang valid.".into()); }
     let key = read_key()?.ok_or("Simpan API key terlebih dahulu.")?;
     let payload = json!({
         "contents": [{"role": "user", "parts": [{"text": "Balas satu kata: OK"}]}],
-        "generationConfig": {"maxOutputTokens": 64}
+        "generationConfig": {"maxOutputTokens": 1024}
     });
-    let response = client(&key)?.post(format!("{API}/{model}:generateContent"))
-        .json(&payload).send().await.map_err(network_error)?;
-    let body = json_response(response).await?;
+    let body = GeminiClient::new(&key)?.generate(&model, &payload).await?;
     let (answer, _, _) = ai::extract_response(&body)?;
     if answer.trim().is_empty() { return Err("Google tidak mengembalikan jawaban uji.".into()); }
     Ok("Uji berhasil: Google menghasilkan jawaban dengan model ini.".into())
@@ -215,8 +163,20 @@ pub async fn ai_generate(state: State<'_, AppState>, request: AiRequest) -> Resu
     let mut generation = json!({"temperature":0.35,"maxOutputTokens":8192});
     if ["cards","quiz","mindmap"].contains(&request.operation.as_str()) { generation["responseMimeType"]=json!("application/json"); }
     let payload = json!({"systemInstruction":{"parts":[{"text":ai::system_instruction(&request)}]},"contents":[{"role":"user","parts":[{"text":content}]}],"generationConfig":generation});
-    let body=json_response(client(&key)?.post(format!("{API}/{}:generateContent",config.model)).json(&payload).send().await.map_err(network_error)?).await?;
+    let body=GeminiClient::new(&key)?.generate(&config.model,&payload).await?;
     let (text,input_tokens,output_tokens)=ai::extract_response(&body)?;
     let (text,used)=ai::sanitize_citations(&text,&citations);
     Ok(AiResult {text,citations:used,model:config.model,input_tokens,output_tokens})
+}
+
+#[cfg(all(test, windows))]
+mod credential_tests {
+    #[test]
+    fn isolated_dummy_credential_roundtrip_does_not_access_user_key() {
+        let service=format!("id.masai.desktop.ci.{}.{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+        let entry=keyring::Entry::new(&service,"dummy-integration-test").unwrap();
+        entry.set_password("dummy-not-a-google-key").unwrap();
+        let read=entry.get_password();let deleted=entry.delete_credential();
+        assert_eq!(read.unwrap(),"dummy-not-a-google-key");deleted.unwrap();
+    }
 }

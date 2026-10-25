@@ -1,8 +1,12 @@
+# AQIL AI
+
+Kandidat audit **0.1.2**. Lihat [laporan audit terbaru](docs/FINAL_AUDIT.md) untuk hasil tes, perbaikan, dan gerbang rilis yang masih terbuka. Nama data dan Credential Manager Mas AI lama dipertahankan.
+
 # Mas AI
 
 Ruang belajar pribadi untuk Windows 11 x64: notebook, materi lokal, flashcards, latihan soal, mind map, kalender belajar, dan tutor Google Gemini opsional. Bahasa antarmuka utama adalah Bahasa Indonesia. Tidak ada login aplikasi atau server yang perlu dipasang.
 
-Versi **0.1.0** merupakan implementasi awal untuk pengujian. Source dan workflow installer tersedia; keberhasilan build Windows serta pengujian penerimaan harus diperiksa pada run GitHub Actions dan laporan rilis. Jangan menganggap installer tersedia sebelum `.exe` benar-benar dihasilkan.
+Baseline **0.1.0** merupakan implementasi awal untuk pengujian. Source dan workflow installer tersedia; keberhasilan build Windows serta pengujian penerimaan harus diperiksa pada run GitHub Actions dan laporan rilis. Jangan menganggap installer tersedia sebelum `.exe` benar-benar dihasilkan.
 
 ## Teknologi
 

@@ -17,7 +17,7 @@ concurrency:
 jobs:
   windows-x64:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
     steps:
@@ -42,6 +42,10 @@ jobs:
         run: npm run typecheck
       - name: Frontend unit and integration tests
         run: npm test
+      - name: Install browser for workflow regression tests
+        run: npx playwright install chromium
+      - name: Browser workflow regression tests
+        run: npm run test:e2e
       - name: Production frontend build
         run: npm run build
       - name: Native persistence and security tests
@@ -50,6 +54,26 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Generate AQIL AI icons for Windows
         run: npm run tauri -- icon public/mas-mark.svg
+      - name: Checkout original Mas AI 0.1.0 for real upgrade test
+        uses: actions/checkout@v4
+        with:
+          ref: e32eb97f3f8bd1bb115ea155c11f01a02ed4397d
+          path: work/legacy
+      - name: Build original Mas AI installer with shared Rust cache
+        shell: pwsh
+        run: |
+          $env:CARGO_TARGET_DIR = Join-Path $pwd 'src-tauri/target'
+          Push-Location work/legacy
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy npm ci failed' }
+          npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy installer build failed' }
+          Pop-Location
+          New-Item -ItemType Directory -Force work/legacy-installer | Out-Null
+          Move-Item src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe work/legacy-installer/
+          Remove-Item Env:CARGO_TARGET_DIR
+          New-Item -ItemType Directory -Force work/legacy/crates/mas-core/examples | Out-Null
+          Copy-Item crates/mas-core/examples/upgrade_fixture.rs work/legacy/crates/mas-core/examples/
       - name: Build NSIS installer for Windows x64
         run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis
       - name: Install, launch, upgrade, uninstall smoke test
@@ -80,6 +104,7 @@ jobs:
             src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/SHA256SUMS.txt
             src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/build-manifest.json
             work/windows-smoke.json
+            docs/FINAL_AUDIT.md
       - name: Upload failed smoke diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -87,3 +112,11 @@ jobs:
           name: Windows-diagnostics-${{ github.run_number }}
           if-no-files-found: ignore
           path: work/windows-smoke.json
+
+      - name: Upload browser regression diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Browser-diagnostics-${{ github.run_number }}
+          if-no-files-found: ignore
+          path: test-results/

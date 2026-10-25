@@ -18,7 +18,7 @@ function database() {
 function request<T>(req:IDBRequest<T>):Promise<T>{return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 function completed(tx:IDBTransaction){return new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error??new Error('Transaksi dibatalkan.'));});}
 export function nativeCommand<T>(command:string,args?:Record<string,unknown>):Promise<T>{
-  if(!desktop) return Promise.reject(new Error('Fitur ini memerlukan aplikasi desktop Mas AI.'));
+  if(!desktop) return Promise.reject(new Error('Fitur ini memerlukan aplikasi desktop AQIL AI.'));
   return invoke<T>(command,args);
 }
 export async function list<T=Record<string,unknown>>(kind:EntityKind,options:ListOptions={}):Promise<Entity<T>[]> {
@@ -43,7 +43,7 @@ export async function get<T=Record<string,unknown>>(kind:EntityKind,id:string):P
   if(!row) throw new Error('Data tidak ditemukan.');return row;
 }
 export async function batch(operations:Operation[]):Promise<Entity[]> {
-  if(desktop) return invoke('entity_batch',{operations});
+  if(desktop) return invoke('entity_batch',{operations:operations.map(op=>({...op,clearParent:op.parentId===null}))});
   if(!operations.length)return [];
   const db=await database();const tx=db.transaction([...new Set(operations.map(o=>o.kind))],'readwrite');
   const done=completed(tx);const results:Entity[]=[];
@@ -59,7 +59,7 @@ export async function batch(operations:Operation[]):Promise<Entity[]> {
   }catch(error){try{tx.abort();}catch{/* already ended */}await done.catch(()=>{});throw error;}
 }
 export async function put<T>(kind:EntityKind,data:T,options:PutOptions={}):Promise<Entity<T>> {
-  if(desktop) return invoke('entity_put',{kind,data,...options});
+  if(desktop) return invoke('entity_put',{kind,data,...options,clearParent:options.parentId===null});
   return (await batch([{kind,data,...options}]))[0] as Entity<T>;
 }
 async function deletion(kind:EntityKind,id:string,deleted:boolean){

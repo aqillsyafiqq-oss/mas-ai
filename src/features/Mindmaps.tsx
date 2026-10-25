@@ -61,12 +61,12 @@ export default function Mindmaps() {
     try { await task; } finally { saveTask.current = null; }
   },[map,active,dirty,refresh]);
 
-  useEffect(() => { setNavigationGuard(dirty ? save : null); return () => setNavigationGuard(null); },[dirty,save,setNavigationGuard]);
+  useEffect(() => { setNavigationGuard(async()=>{if(busy)throw new Error('Tunggu operasi mind map selesai sebelum berpindah halaman.');if(dirty)await save();}); return () => setNavigationGuard(null); },[dirty,busy,save,setNavigationGuard]);
   useEffect(() => {
-    const handler = (event: BeforeUnloadEvent) => { if(dirty){event.preventDefault();event.returnValue='';} };
+    const handler = (event: BeforeUnloadEvent) => { if(dirty||busy){event.preventDefault();event.returnValue='';} };
     window.addEventListener('beforeunload',handler);
     return ()=>window.removeEventListener('beforeunload',handler);
-  },[dirty]);
+  },[dirty,busy]);
 
   function change(next: MapData) {
     if (!map) return;

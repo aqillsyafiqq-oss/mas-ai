@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Plus } from 'lucide-react';
 import { all, put, remove } from '../lib/api';
+import { useLearningGuard } from '../lib/useLearningGuard';
 import { useApp } from '../lib/context';
 import { localDateKey, localDateTimeToIso, localDateTimeValue, monthCells } from '../lib/maps';
 import type { CardData, Entity, Named, SessionData } from '../lib/types';
@@ -24,6 +25,7 @@ export default function Calendar() {
   const [formOpen,setFormOpen]=useState(false);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
+  useLearningGuard(formOpen,busy);
   const load=useCallback(async()=>{
     const [events,reviewCards,subjectList]=await Promise.all([all<SessionData>('sessions'),all<CardData>('cards'),all<Named>('subjects')]);
     setSessions(events);setCards(reviewCards);setSubjects(subjectList);
@@ -36,8 +38,8 @@ export default function Calendar() {
   const dueCards=cards.filter(c=>selected===today?localDateKey(c.data.due)<=today:localDateKey(c.data.due)===selected);
   const unfinished=sessions.filter(s=>!s.data.completed&&s.data.start>new Date().toISOString()).sort((a,b)=>a.data.start.localeCompare(b.data.start)).slice(0,5);
   function selectDay(day:Date){setSelected(localDateKey(day));if(!editing)setForm(defaults(localDateKey(day)));}
-  function newEvent(){setEditing(null);setForm(defaults(selected));setFormOpen(true);}
-  function editEvent(item:Entity<SessionData>){setEditing(item);setForm({...item.data,start:localDateTimeValue(item.data.start),end:localDateTimeValue(item.data.end)});setFormOpen(true);}
+  function newEvent(){if(busy||(formOpen&&!window.confirm('Buang draf kegiatan dan mulai kegiatan baru?')))return;setEditing(null);setForm(defaults(selected));setFormOpen(true);}
+  function editEvent(item:Entity<SessionData>){if(busy||(formOpen&&!window.confirm('Buang draf kegiatan dan buka kegiatan lain?')))return;setEditing(item);setForm({...item.data,start:localDateTimeValue(item.data.start),end:localDateTimeValue(item.data.end)});setFormOpen(true);}
   async function save(event:React.FormEvent){
     event.preventDefault();if(busy)return;setBusy(true);
     try{

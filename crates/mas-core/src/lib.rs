@@ -1,5 +1,6 @@
 //! Native-only, allowlisted SQLite storage. No SQL or filesystem paths are accepted from UI.
 pub mod ai;
+pub mod gemini;
 pub mod backup;
 pub mod files;
 
@@ -22,7 +23,7 @@ pub struct ListOptions { pub parent_id: Option<String>, pub query: Option<String
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WriteOperation { pub kind: String, pub data: Value, pub id: Option<String>, pub parent_id: Option<String>, pub revision: Option<i64> }
+pub struct WriteOperation { pub kind: String, pub data: Value, pub id: Option<String>, pub parent_id: Option<String>, pub revision: Option<i64>, #[serde(default)] pub clear_parent: bool }
 
 pub struct Store { pub(crate) connection: Connection, root: PathBuf }
 
@@ -87,7 +88,7 @@ impl Store {
         rows.collect::<std::result::Result<Vec<_>,_>>().map_err(db_error)
     }
     pub fn put(&mut self, kind: &str, data: Value, id: Option<String>, parent_id: Option<String>, revision: Option<i64>) -> Result<Entity> {
-        Ok(self.batch(vec![WriteOperation {kind:kind.into(),data,id,parent_id,revision}])?.remove(0))
+        Ok(self.batch(vec![WriteOperation {kind:kind.into(),data,id,parent_id,revision,clear_parent:false}])?.remove(0))
     }
     pub fn batch(&mut self, operations: Vec<WriteOperation>) -> Result<Vec<Entity>> {
         if operations.is_empty() || operations.len() > 200 { return Err("Jumlah perubahan harus 1–200.".into()); }
@@ -106,7 +107,8 @@ impl Store {
             if op.revision != Some(existing.revision) { return Err("Catatan telah berubah. Muat ulang sebelum menyimpan agar perubahan tidak tertimpa.".into()); }
             if kind == "attachments" && ["path","hash","size","mime","filename"].iter().any(|key| op.data[*key] != existing.data[*key]) { return Err("Metadata berkas asli tidak boleh diubah.".into()); }
         } else if op.revision.is_some() { return Err("Data yang akan diperbarui sudah tidak tersedia.".into()); }
-        let parent_id = op.parent_id.or_else(|| old.as_ref().and_then(|old| old.parent_id.clone()));
+        if op.clear_parent && op.parent_id.is_some() {return Err("Induk tidak dapat dipilih dan dikosongkan bersamaan.".into());}
+        let parent_id = if op.clear_parent { None } else { op.parent_id.or_else(|| old.as_ref().and_then(|old| old.parent_id.clone())) };
         if let Some(parent) = &parent_id {
             validate_id(parent)?;
             let table = parent_kind(kind).ok_or("Jenis data ini tidak memiliki induk.")?;
@@ -119,6 +121,14 @@ impl Store {
         let next_revision = old.as_ref().map(|o|o.revision+1).unwrap_or(1);
         self.connection.execute(&format!("INSERT INTO {kind}(id,parent_id,data,created_at,updated_at,revision) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,data=excluded.data,updated_at=excluded.updated_at,revision=excluded.revision"), params![id,parent_id,op.data.to_string(),created,now,next_revision]).map_err(db_error)?;
         self.get(kind,&id)
+    }
+
+    /// UI can rename a file but cannot replace its path/hash/MIME or extracted source.
+    pub fn rename_attachment(&mut self, id: &str, title: &str, revision: i64) -> Result<Entity> {
+        let title=title.trim();
+        if title.is_empty() || title.chars().count()>200 || title.chars().any(char::is_control) {return Err("Judul wajib berisi 1–200 karakter tanpa karakter kontrol.".into())}
+        let old=self.get("attachments",id)?;let mut data=old.data;data["title"]=serde_json::json!(title);
+        self.put("attachments",data,Some(id.into()),old.parent_id,Some(revision))
     }
     pub fn delete(&mut self, kind: &str, id: &str) -> Result<()> {
         let existing = self.get(kind,id)?;
@@ -160,6 +170,35 @@ fn contains_secret(value:&Value)->bool { match value { Value::Object(map)=>map.i
 mod tests {
  use super::*; use serde_json::json;
  #[test] fn migrations_crud_restart_search_and_conflicts() { let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();let subject=store.put("subjects",json!({"title":"Fisika"}),None,None,None).unwrap();let notebook=store.put("notebooks",json!({"title":"Mekanika"}),None,Some(subject.id.clone()),None).unwrap();let section=store.put("sections",json!({"title":"Gaya"}),None,Some(notebook.id.clone()),None).unwrap();let note=store.put("notes",json!({"title":"Newton","text":"Gaya sama dengan massa kali percepatan","tags":["ujian"]}),None,Some(section.id.clone()),None).unwrap();assert_eq!(store.list("notes",ListOptions{query:Some("percepatan".into()),..Default::default()}).unwrap().len(),1);assert!(store.put("notes",json!({"title":"stale"}),Some(note.id.clone()),None,Some(99)).is_err());drop(store);let mut store=Store::open(dir.path()).unwrap();assert_eq!(store.get("notes",&note.id).unwrap().data["title"],"Newton");store.delete("subjects",&subject.id).unwrap();assert!(store.list("notes",Default::default()).unwrap().is_empty());store.restore("subjects",&subject.id).unwrap();assert_eq!(store.list("notes",Default::default()).unwrap().len(),1);store.integrity_check().unwrap(); }
- #[test] fn batch_rolls_back_and_rejects_boundaries() {let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();let result=store.batch(vec![WriteOperation{kind:"decks".into(),data:json!({"title":"test"}),id:Some("deck".into()),parent_id:None,revision:None},WriteOperation{kind:"cards".into(),data:json!({"front":"q","back":"a"}),id:None,parent_id:Some("missing".into()),revision:None}]);assert!(result.is_err());assert!(store.list("decks",Default::default()).unwrap().is_empty());assert!(store.list("notes; DROP TABLE notes",Default::default()).is_err());assert!(store.put("settings",json!({"apiKey":"never-store"}),None,None,None).is_err());assert!(store.get("notes","../outside").is_err());}
+ #[test] fn batch_rolls_back_and_rejects_boundaries() {let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();let result=store.batch(vec![WriteOperation{kind:"decks".into(),data:json!({"title":"test"}),id:Some("deck".into()),parent_id:None,revision:None,clear_parent:false},WriteOperation{kind:"cards".into(),data:json!({"front":"q","back":"a"}),id:None,parent_id:Some("missing".into()),revision:None,clear_parent:false}]);assert!(result.is_err());assert!(store.list("decks",Default::default()).unwrap().is_empty());assert!(store.list("notes; DROP TABLE notes",Default::default()).is_err());assert!(store.put("settings",json!({"apiKey":"never-store"}),None,None,None).is_err());assert!(store.get("notes","../outside").is_err());}
  #[test] fn independently_deleted_child_stays_deleted_after_parent_restore(){let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();let deck=store.put("decks",json!({"title":"deck"}),None,None,None).unwrap();let card=store.put("cards",json!({"front":"q","back":"a"}),None,Some(deck.id.clone()),None).unwrap();store.delete("cards",&card.id).unwrap();store.delete("decks",&deck.id).unwrap();store.restore("decks",&deck.id).unwrap();assert!(store.get("cards",&card.id).unwrap().deleted_at.is_some());}
+}
+
+/// A second process must never keep a SQLite handle open during restore replacement.
+/// Keep this file handle alive for the whole native application lifetime.
+pub fn lock_workspace(root: &Path) -> Result<std::fs::File> {
+    std::fs::create_dir_all(root).map_err(|_| "Folder data tidak dapat dibuat.")?;
+    let file=std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("workspace.lock")).map_err(|_| "Kunci ruang kerja tidak dapat dibuka.")?;
+    file.try_lock().map_err(|_| "AQIL AI atau Mas AI masih membuka ruang kerja ini. Tutup jendela lain sebelum melanjutkan.".to_string())?;
+    Ok(file)
+}
+#[cfg(test)] mod audit_regressions {
+    use super::*;use serde_json::json;use std::sync::atomic::AtomicBool;
+    #[test] fn moving_to_inbox_clears_parent_without_changing_schema() {
+        let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();
+        let section=store.put("sections",json!({"title":"old Mas AI section"}),None,None,None).unwrap();
+        let note=store.put("notes",json!({"title":"Existing note"}),None,Some(section.id),None).unwrap();
+        let updated=store.batch(vec![WriteOperation{kind:"notes".into(),id:Some(note.id.clone()),data:note.data,parent_id:None,revision:Some(note.revision),clear_parent:true}]).unwrap();
+        assert_eq!(updated[0].parent_id,None);drop(store);
+        assert_eq!(Store::open(dir.path()).unwrap().get("notes",&note.id).unwrap().parent_id,None);
+    }
+    #[test] fn rename_keeps_attachment_integrity_and_rejects_conflict() {
+        let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();let file=store.import_bytes("old.txt",b"original",None,&AtomicBool::new(false)).unwrap();
+        let renamed=store.rename_attachment(&file.id,"New title",file.revision).unwrap();assert_eq!(renamed.data["hash"],file.data["hash"]);
+        assert!(store.rename_attachment(&file.id,"stale",file.revision).is_err());assert!(store.rename_attachment(&file.id," ",renamed.revision).is_err());
+        assert_eq!(store.read_attachment(&file.id).unwrap().bytes,b"original");
+    }
+    #[test] fn workspace_lock_blocks_second_instance_and_releases_on_close() {
+        let dir=tempfile::tempdir().unwrap();let lock=lock_workspace(dir.path()).unwrap();assert!(lock_workspace(dir.path()).is_err());drop(lock);assert!(lock_workspace(dir.path()).is_ok());
+    }
 }

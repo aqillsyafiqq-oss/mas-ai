@@ -1,3 +1,7 @@
+# AQIL AI 0.1.2 — kandidat audit
+
+Perbaikan alur model/HTTP Gemini, provenance ringkasan, rename dokumen, perpindahan halaman ke kotak masuk, dan perlindungan restore lintas proses. Rincian serta bukti tes: [FINAL_AUDIT.md](docs/FINAL_AUDIT.md). Installer dan uji Windows hanya dinyatakan berhasil setelah workflow terkait lulus. Tidak ada perubahan identifier data atau key otomatis.
+
 # Mas AI 0.1.0 — implementasi awal
 
 Target utama: Windows 11 x64. Versi ini belum dinyatakan siap produksi. Status pengujian akhir dan daftar kriteria penerimaan ada pada `docs/REQUIREMENTS_STATUS.md`.

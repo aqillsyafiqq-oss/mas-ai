@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { BookOpen, BrainCircuit, CalendarDays, ChevronRight, FileText, FolderOpen, GraduationCap, House, Layers3, Menu, Network, PanelLeftClose, Settings2, ShieldCheck, Sparkles, X, ChartNoAxesCombined } from 'lucide-react';
 import { AppContext } from './lib/context';
 import type { Route } from './lib/context';
+import { version } from '../package.json';
 import { desktop } from './lib/api';
 import Dashboard from './features/Dashboard';
 const Notebooks=lazy(()=>import('./features/Notebooks'));
@@ -47,6 +48,6 @@ export default function App(){
     </aside><div className="workspace"><header className="topbar"><div className="breadcrumb">Workspace <ChevronRight size={14}/><strong>{nav.find(x=>x.id===route)?.label}</strong></div><div className="topbar-right"><span className="local-badge"><i/> {desktop?'Tersimpan lokal':'Mode pengembangan'}</span><span className="avatar"><BrainCircuit size={20}/></span></div></header>
       {!desktop&&<div className="dev-banner">Pratinjau browser · Data uji disimpan di browser ini. SQLite, impor file, backup, dan Gemini tersedia pada aplikasi desktop.</div>}
       <main id="main-content" tabIndex={-1}><ErrorBoundary key={route}><Suspense fallback={<div className="loading" role="status"><span className="spinner"/>Membuka ruang belajar…</div>}>{content}</Suspense></ErrorBoundary></main>
-      <footer className="workspace-footer"><span>AQIL AI <span className="muted">/</span> 0.1.1 · Preview pengembangan</span><span>Belajar lebih terarah, satu langkah setiap hari.</span></footer>
+      <footer className="workspace-footer"><span>AQIL AI <span className="muted">/</span> {version} · Preview pengembangan</span><span>Belajar lebih terarah, satu langkah setiap hari.</span></footer>
     </div></div><div className="toasts" aria-live="polite">{notices.map(n=><div key={n.id} className={`toast ${n.type}`} role={n.type==='error'?'alert':'status'}><span>{n.text}</span><button onClick={()=>setNotices(v=>v.filter(x=>x.id!==n.id))} aria-label="Tutup pemberitahuan"><X size={16}/></button></div>)}</div></AppContext.Provider>;
 }

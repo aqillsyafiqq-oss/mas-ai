@@ -5,7 +5,7 @@ use std::{io::Write,sync::{Mutex,atomic::{AtomicBool,Ordering}}};
 use tauri::{Manager,State};
 use tauri_plugin_dialog::DialogExt;
 
-pub struct AppState {pub store:Mutex<Store>,pub import_cancel:AtomicBool}
+pub struct AppState {pub store:Mutex<Store>,pub import_cancel:AtomicBool,pub _workspace_lock:std::fs::File}
 fn lock_error()->String{"Penyimpanan sedang tidak tersedia. Mulai ulang aplikasi.".into()}
 
 #[tauri::command]
@@ -15,7 +15,7 @@ async fn entity_get(app:tauri::AppHandle,kind:String,id:String)->Result<Entity,S
 #[tauri::command]
 async fn entity_count(app:tauri::AppHandle,kind:String)->Result<u64,String>{tauri::async_runtime::spawn_blocking(move||app.state::<AppState>().store.lock().map_err(|_|lock_error())?.count(&kind)).await.map_err(|_|lock_error())?}
 #[tauri::command]
-async fn entity_put(app:tauri::AppHandle,kind:String,data:Value,id:Option<String>,parent_id:Option<String>,revision:Option<i64>)->Result<Entity,String>{if kind=="attachments"{return Err("Metadata lampiran dikelola melalui impor berkas.".into())}tauri::async_runtime::spawn_blocking(move||app.state::<AppState>().store.lock().map_err(|_|lock_error())?.put(&kind,data,id,parent_id,revision)).await.map_err(|_|lock_error())?}
+async fn entity_put(app:tauri::AppHandle,kind:String,data:Value,id:Option<String>,parent_id:Option<String>,revision:Option<i64>,clear_parent:Option<bool>)->Result<Entity,String>{if kind=="attachments"{return Err("Metadata lampiran dikelola melalui impor berkas.".into())}tauri::async_runtime::spawn_blocking(move||app.state::<AppState>().store.lock().map_err(|_|lock_error())?.batch(vec![WriteOperation{kind,data,id,parent_id,revision,clear_parent:clear_parent.unwrap_or(false)}]).map(|mut rows|rows.remove(0))).await.map_err(|_|lock_error())?}
 #[tauri::command]
 async fn entity_batch(app:tauri::AppHandle,operations:Vec<WriteOperation>)->Result<Vec<Entity>,String>{if operations.iter().any(|op|op.kind=="attachments"){return Err("Metadata lampiran dikelola melalui impor berkas.".into())}tauri::async_runtime::spawn_blocking(move||app.state::<AppState>().store.lock().map_err(|_|lock_error())?.batch(operations)).await.map_err(|_|lock_error())?}
 #[tauri::command]
@@ -41,6 +41,8 @@ async fn attachment_import_bytes(app:tauri::AppHandle,filename:String,bytes:Vec<
  tauri::async_runtime::spawn_blocking(move||{let state=app.state::<AppState>();state.import_cancel.store(false,Ordering::Relaxed);let result=state.store.lock().map_err(|_|lock_error())?.import_bytes(&filename,&bytes,parent_id,&state.import_cancel);result}).await.map_err(|_|"Rekaman tidak dapat disimpan.".to_string())?
 }
 #[tauri::command]
+async fn attachment_rename(app:tauri::AppHandle,id:String,title:String,revision:i64)->Result<Entity,String>{tauri::async_runtime::spawn_blocking(move||app.state::<AppState>().store.lock().map_err(|_|lock_error())?.rename_attachment(&id,&title,revision)).await.map_err(|_|lock_error())?}
+#[tauri::command]
 async fn attachment_read(app:tauri::AppHandle,id:String)->Result<mas_core::files::AttachmentBytes,String>{tauri::async_runtime::spawn_blocking(move||app.state::<AppState>().store.lock().map_err(|_|lock_error())?.read_attachment(&id)).await.map_err(|_|lock_error())?}
 #[tauri::command]
 async fn storage_info(app:tauri::AppHandle)->Result<mas_core::files::StorageInfo,String>{tauri::async_runtime::spawn_blocking(move||app.state::<AppState>().store.lock().map_err(|_|lock_error())?.storage_info()).await.map_err(|_|lock_error())?}
@@ -60,7 +62,7 @@ async fn export_file(app:tauri::AppHandle,filename:String,bytes:Vec<u8>)->Result
 
 #[cfg_attr(mobile,tauri::mobile_entry_point)]
 pub fn run(){
- tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(|app|{let root=app.path().app_data_dir()?;let store=Store::open(&root).map_err(std::io::Error::other)?;app.manage(AppState{store:Mutex::new(store),import_cancel:AtomicBool::new(false)});Ok(())})
- .invoke_handler(tauri::generate_handler![entity_list,entity_get,entity_count,entity_put,entity_batch,entity_delete,entity_restore,attachment_import,attachment_import_bytes,attachment_read,attachment_cancel,storage_info,backup_create,backup_restore,export_file,ai::ai_config,ai::ai_save_config,ai::ai_models,ai::ai_probe_model,ai::ai_generate,ai::ai_remove_key])
+ tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(|app|{let root=app.path().app_data_dir()?;let workspace_lock=mas_core::lock_workspace(&root).map_err(std::io::Error::other)?;let store=Store::open(&root).map_err(std::io::Error::other)?;app.manage(AppState{store:Mutex::new(store),import_cancel:AtomicBool::new(false),_workspace_lock:workspace_lock});Ok(())})
+ .invoke_handler(tauri::generate_handler![entity_list,entity_get,entity_count,entity_put,entity_batch,entity_delete,entity_restore,attachment_import,attachment_import_bytes,attachment_read,attachment_rename,attachment_cancel,storage_info,backup_create,backup_restore,export_file,ai::ai_config,ai::ai_save_config,ai::ai_models,ai::ai_probe_model,ai::ai_generate,ai::ai_remove_key])
  .run(tauri::generate_context!()).expect("AQIL AI tidak dapat dimulai. Periksa izin folder data aplikasi.");
 }

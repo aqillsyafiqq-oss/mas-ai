@@ -61,12 +61,14 @@ pub fn validate_model(model: &str) -> bool {
 
 pub fn provider_error(status: u16) -> &'static str {
     match status {
-        400 => "Permintaan ditolak Google. Periksa model, format materi, dan API key.",
-        401 | 403 => "API key tidak valid atau tidak memiliki izin. Periksa key di Pengaturan.",
-        404 => "Google menolak model (HTTP 404). Model tersebut mungkin tidak tersedia untuk proyek ini atau untuk endpoint yang dipakai. Coba model terkini dan uji aksesnya.",
+        400 => "Google menolak permintaan (HTTP 400). Periksa key, format input, dan kemampuan model; status ini bukan bukti tunggal key salah.",
+        401 => "Autentikasi Google gagal (HTTP 401). Periksa API key tersimpan.",
+        403 => "Akses Google ditolak (HTTP 403). Periksa izin API key, pembatasan proyek/negara dan aktivasi API di Google AI Studio.",
+        404 => "Google menolak model (HTTP 404). Model tersebut mungkin tidak tersedia untuk proyek ini atau untuk endpoint yang dipakai. Muat ulang daftar, pilih sendiri model yang tersedia, simpan, lalu uji. API key tidak dihapus.",
         413 => "Materi terlalu besar. Pilih bagian yang lebih pendek.",
-        429 => "Batas permintaan atau kuota Gemini tercapai. Coba lagi nanti; permintaan tidak diulang otomatis.",
-        500..=599 => "Layanan Google sedang bermasalah. Coba lagi nanti.",
+        429 => "Batas permintaan atau kuota Gemini tercapai (HTTP 429). Coba lagi nanti; permintaan tidak diulang otomatis.",
+        500 => "Layanan Google sedang bermasalah (HTTP 500). Coba lagi nanti tanpa mengganti key/model.",
+        501..=599 => "Layanan Google sedang bermasalah (HTTP 5xx). Coba lagi nanti.",
         _ => "Permintaan AI gagal. Periksa pengaturan dan koneksi internet.",
     }
 }
@@ -116,7 +118,7 @@ pub fn extract_response(value: &Value) -> Result<(String, Option<u64>, Option<u6
     }
     let parts = candidate.pointer("/content/parts").and_then(Value::as_array)
         .ok_or("Format respons Google tidak valid.")?;
-    let text = parts.iter().filter_map(|p| p.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n");
+    let text = parts.iter().filter(|p|p.get("thought").and_then(Value::as_bool)!=Some(true)).filter_map(|p| p.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n");
     if text.trim().is_empty() || text.len() > 200_000 { return Err("Isi respons AI kosong atau terlalu besar.".into()); }
     Ok((text, value.pointer("/usageMetadata/promptTokenCount").and_then(Value::as_u64), value.pointer("/usageMetadata/candidatesTokenCount").and_then(Value::as_u64)))
 }
@@ -237,5 +239,19 @@ mod key_tests {
             let error = normalize_api_key(input).unwrap_err();
             assert!(!error.contains("dummy"));
         }
+    }
+}
+
+/// A generation probe consumes quota too; enforce explicit permission in native code.
+pub fn validate_probe(model: &str, confirmed: bool) -> Result<(), String> {
+    if !validate_model(model) { return Err("Pilih model yang valid.".into()); }
+    if !confirmed { return Err("Konfirmasi kelayakan Free Tier sebelum mengirim uji model ke Google.".into()); }
+    Ok(())
+}
+#[cfg(test)] mod probe_tests {
+    #[test] fn probe_requires_permission_even_when_called_outside_ui() {
+        assert!(super::validate_probe("models/gemini-test", false).is_err());
+        assert!(super::validate_probe("models/gemini-test", true).is_ok());
+        assert!(super::validate_probe("models/../other", true).is_err());
     }
 }
