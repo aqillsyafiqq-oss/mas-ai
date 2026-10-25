@@ -1,5 +1,16 @@
 # Verifikasi checkpoint 25 Oktober 2026
 
+## Audit perubahan AQIL AI 0.1.1 (belum lolos rilis)
+
+- Penyebab masalah pada rilis 0.1.0: model terlihat pada API `models.list` tetapi generasi mengembalikan HTTP 404; daftar model bukan jaminan akses `generateContent` pada proyek tertentu. HTTP 404 bisa berasal dari pembatasan model/endpoint. Jangan menganggap ini selalu masalah format API key.
+- Perbaikan: hilangkan `models.list` sebagai gerbang keberhasilan generasi; teruskan permintaan langsung ke model tersimpan dan laporkan HTTP status yang relevan, tanpa mengekspos API key atau materi mentah.
+- Fitur baru: `ai_probe_model` secara eksplisit mengirim prompt pendek hanya saat dipilih pengguna untuk membuktikan kemampuan generasi; tombol uji terpisah dari pemuatan daftar model.
+- UX: penjelasan tombol nonaktif, status pemilihan vs pengujian, pertahankan model tersimpan saat daftar belum dimuat.
+- Branding: AQIL AI untuk nama, judul, logo SVG, dan ikon installer yang dihasilkan pada CI; tetap pakai identifier data/kredensial lama `id.masai.desktop` untuk kompatibilitas.
+- Risiko tersisa: uji runtime dengan API key nyata harus dilakukan oleh pengguna pada perangkatnya, tanpa berbagi kunci. Uji upgrade **dari installer lama yang sudah terpasang** perlu diverifikasi khusus, karena pergantian nama produk dapat mengubah lokasi instalasi. Fitur OCR/transkripsi/mikrofon belum boleh diklaim selesai.
+- Gate: npm lint, typecheck, frontend tests, Rust tests, build dan Windows installer smoke CI wajib lulus pada commit terbaru, lalu uji manual dengan data pengguna/backup dan generasi Gemini nyata; status belum selesai sampai semuanya terbukti.
+
+
 Status: preview pengembangan; belum siap rilis produksi.
 
 - TypeScript: lulus.
