@@ -117,10 +117,8 @@ pub async fn ai_save_config(state: State<'_, AppState>, model: String, free_tier
         let normalized = ai::normalize_api_key(&key)?;
         save_key(normalized)?;
     }
-    if !model.is_empty() {
-        let key = read_key()?.ok_or("Simpan API key terlebih dahulu.")?;
-        if !discover(&key).await?.iter().any(|m|m.name == model) { return Err("Model tidak tersedia untuk key ini. Muat ulang daftar model.".into()); }
-    }
+    // The model list is not proof of generation access (legacy models can be restricted).
+    if !model.is_empty() && read_key()?.is_none() { return Err("Simpan API key terlebih dahulu.".into()); }
     {
         let mut store = state.store.lock().map_err(|_| "Penyimpanan sedang tidak tersedia.")?;
         let revision = store.get("settings", CONFIG_ID).ok().map(|v|v.revision);
@@ -143,6 +141,23 @@ pub fn ai_remove_key(state: State<'_, AppState>) -> Result<(), String> {
 #[tauri::command]
 pub async fn ai_models() -> Result<Vec<Model>, String> {
     discover(&read_key()?.ok_or("Simpan API key Gemini terlebih dahulu.")?).await
+}
+
+// Explicit runtime validation; never sends notes or user prompts.
+#[tauri::command]
+pub async fn ai_probe_model(model: String) -> Result<String, String> {
+    if !ai::validate_model(&model) { return Err("Pilih model yang valid.".into()); }
+    let key = read_key()?.ok_or("Simpan API key terlebih dahulu.")?;
+    let payload = json!({
+        "contents": [{"role": "user", "parts": [{"text": "Balas satu kata: OK"}]}],
+        "generationConfig": {"maxOutputTokens": 64}
+    });
+    let response = client(&key)?.post(format!("{API}/{model}:generateContent"))
+        .json(&payload).send().await.map_err(network_error)?;
+    let body = json_response(response).await?;
+    let (answer, _, _) = ai::extract_response(&body)?;
+    if answer.trim().is_empty() { return Err("Google tidak mengembalikan jawaban uji.".into()); }
+    Ok("Uji berhasil: Google menghasilkan jawaban dengan model ini.".into())
 }
 
 struct GeneratingGuard;
@@ -193,9 +208,6 @@ pub async fn ai_generate(state: State<'_, AppState>, request: AiRequest) -> Resu
     };
     let citations = ai::retrieve(&materials, &request.prompt);
     if !request.sources.is_empty() && citations.is_empty() { return Err("Sumber terpilih tidak memiliki teks yang dapat diproses.".into()); }
-    if !discover(&key).await?.iter().any(|m|m.name==config.model) {
-        return Err("Model terpilih tidak lagi tersedia. Tidak ada pergantian model otomatis; periksa Pengaturan.".into());
-    }
     let mut content = format!("USER REQUEST:\n{}\n\nSELECTED SOURCE EXCERPTS:\n",request.prompt);
     for citation in &citations {
         content.push_str(&format!("\n<SOURCE id=\"{}\">\nTitle: {}\nLocation: {}\n{}\n</SOURCE>\n",citation.id,citation.title,citation.label,citation.excerpt));
