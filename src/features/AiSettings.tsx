@@ -63,6 +63,7 @@ export default function AiSettings() {
       <button className="button" disabled={busy || !config.hasKey || !config.model || !config.freeTierConfirmed || !isTauri()} title={!config.model ? "Pilih model dahulu" : !config.freeTierConfirmed ? "Verifikasi Free Tier dahulu" : "Kirim permintaan uji pendek ke Google"} onClick={() => void probe()}>Uji model terpilih</button>
       {config.hasKey && <button className="button danger" disabled={busy} onClick={() => void removeKey()}><Trash2 size={16} aria-hidden="true" /> Hapus key</button>}
     </div>
+    <p className="muted small">Jika muncul simbol 🚫: tombol tidak aktif saat proses berjalan; uji daftar butuh API key tersimpan, sedangkan uji model butuh model terpilih dan konfirmasi Free Tier. Daftar model saja bukan bukti model dapat menghasilkan jawaban.</p>
     <label className="field">Model yang dipilih
       <select value={config.model} disabled={busy || !isTauri()} onChange={e => { setTestedModel(""); setConfig(old => ({ ...old, model: e.target.value, freeTierConfirmed: false })); }}>
         <option value="">Pilih setelah menguji koneksi</option>
