@@ -116,7 +116,7 @@ export default function Ai() {
       <section className="panel stack tutor-panel" aria-label="Percakapan tutor">
         <div className="chat-messages" aria-live="polite">
           {!messages.length && <div className="empty"><Bot size={42} /><h2>Mulai dari rasa ingin tahu.</h2><p>Pilih sumber untuk berdiskusi tentang catatan Anda, atau langsung ajukan pertanyaan. AI dapat keliru; selalu periksa hasilnya.</p></div>}
-          {messages.map((message, i) => <article className={`chat-message ${message.role}`} key={i}><strong>{message.role === 'user' ? 'Anda' : 'Mas AI · hasil AI'}</strong><p className="preserve-lines">{message.text}</p>{message.citations && <Citations citations={message.citations} />}{message.model && <small className="muted">{message.model.replace('models/', '')}{message.tokens ? ` · ${message.tokens}` : ''}</small>}</article>)}
+          {messages.map((message, i) => <article className={`chat-message ${message.role}`} key={i}><strong>{message.role === 'user' ? 'Anda' : 'AQIL AI · hasil AI'}</strong><p className="preserve-lines">{message.text}</p>{message.citations && <Citations citations={message.citations} />}{message.model && <small className="muted">{message.model.replace('models/', '')}{message.tokens ? ` · ${message.tokens}` : ''}</small>}</article>)}
           {busy && <p role="status" className="notice">Google sedang memproses pertanyaan dan sumber terpilih…</p>}
         </div>
         {error && <p role="alert" className="notice">{error}</p>}
