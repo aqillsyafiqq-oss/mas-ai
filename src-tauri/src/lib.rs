@@ -46,11 +46,11 @@ async fn attachment_read(app:tauri::AppHandle,id:String)->Result<mas_core::files
 async fn storage_info(app:tauri::AppHandle)->Result<mas_core::files::StorageInfo,String>{tauri::async_runtime::spawn_blocking(move||app.state::<AppState>().store.lock().map_err(|_|lock_error())?.storage_info()).await.map_err(|_|lock_error())?}
 #[tauri::command]
 async fn backup_create(app:tauri::AppHandle)->Result<String,String>{tauri::async_runtime::spawn_blocking(move||{
- let selected=app.dialog().file().set_file_name("Mas-AI.masbackup").add_filter("Cadangan Mas AI",&["masbackup"]).blocking_save_file();let Some(path)=selected else{return Ok("Pembuatan cadangan dibatalkan.".into())};let path=path.into_path().map_err(|_|"Lokasi cadangan tidak didukung.")?;app.state::<AppState>().store.lock().map_err(|_|lock_error())?.create_backup(&path)?;Ok("Cadangan berhasil dibuat. API key tidak disertakan.".into())
+ let selected=app.dialog().file().set_file_name("AQIL-AI.masbackup").add_filter("Cadangan AQIL AI",&["masbackup"]).blocking_save_file();let Some(path)=selected else{return Ok("Pembuatan cadangan dibatalkan.".into())};let path=path.into_path().map_err(|_|"Lokasi cadangan tidak didukung.")?;app.state::<AppState>().store.lock().map_err(|_|lock_error())?.create_backup(&path)?;Ok("Cadangan berhasil dibuat. API key tidak disertakan.".into())
 }).await.map_err(|_|"Cadangan gagal dibuat.".to_string())?}
 #[tauri::command]
 async fn backup_restore(app:tauri::AppHandle)->Result<String,String>{tauri::async_runtime::spawn_blocking(move||{
- let selected=app.dialog().file().add_filter("Cadangan Mas AI",&["masbackup","zip"]).blocking_pick_file();let Some(path)=selected else{return Ok("Pemulihan dibatalkan.".into())};let path=path.into_path().map_err(|_|"Lokasi cadangan tidak didukung.")?;app.state::<AppState>().store.lock().map_err(|_|lock_error())?.restore_backup(&path)
+ let selected=app.dialog().file().add_filter("Cadangan AQIL AI",&["masbackup","zip"]).blocking_pick_file();let Some(path)=selected else{return Ok("Pemulihan dibatalkan.".into())};let path=path.into_path().map_err(|_|"Lokasi cadangan tidak didukung.")?;app.state::<AppState>().store.lock().map_err(|_|lock_error())?.restore_backup(&path)
 }).await.map_err(|_|"Cadangan gagal dipulihkan.".to_string())?}
 #[tauri::command]
 async fn export_file(app:tauri::AppHandle,filename:String,bytes:Vec<u8>)->Result<String,String>{
@@ -61,6 +61,6 @@ async fn export_file(app:tauri::AppHandle,filename:String,bytes:Vec<u8>)->Result
 #[cfg_attr(mobile,tauri::mobile_entry_point)]
 pub fn run(){
  tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(|app|{let root=app.path().app_data_dir()?;let store=Store::open(&root).map_err(std::io::Error::other)?;app.manage(AppState{store:Mutex::new(store),import_cancel:AtomicBool::new(false)});Ok(())})
- .invoke_handler(tauri::generate_handler![entity_list,entity_get,entity_count,entity_put,entity_batch,entity_delete,entity_restore,attachment_import,attachment_import_bytes,attachment_read,attachment_cancel,storage_info,backup_create,backup_restore,export_file,ai::ai_config,ai::ai_save_config,ai::ai_models,ai::ai_generate,ai::ai_remove_key])
- .run(tauri::generate_context!()).expect("Mas AI tidak dapat dimulai. Periksa izin folder data aplikasi.");
+ .invoke_handler(tauri::generate_handler![entity_list,entity_get,entity_count,entity_put,entity_batch,entity_delete,entity_restore,attachment_import,attachment_import_bytes,attachment_read,attachment_cancel,storage_info,backup_create,backup_restore,export_file,ai::ai_config,ai::ai_save_config,ai::ai_models,ai::ai_probe_model,ai::ai_generate,ai::ai_remove_key])
+ .run(tauri::generate_context!()).expect("AQIL AI tidak dapat dimulai. Periksa izin folder data aplikasi.");
 }
