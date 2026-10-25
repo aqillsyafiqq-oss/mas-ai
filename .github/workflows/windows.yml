@@ -48,6 +48,8 @@ jobs:
         run: cargo test --locked --manifest-path crates/mas-core/Cargo.toml
       - name: Native integration tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Generate AQIL AI icons for Windows
+        run: npm run tauri -- icon public/mas-mark.svg
       - name: Build NSIS installer for Windows x64
         run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis
       - name: Install, launch, upgrade, uninstall smoke test
@@ -70,7 +72,7 @@ jobs:
       - name: Upload downloadable Windows installer and verification report
         uses: actions/upload-artifact@v4
         with:
-          name: Mas-AI-Windows-x64-${{ github.run_number }}
+          name: AQIL-AI-Windows-x64-${{ github.run_number }}
           if-no-files-found: error
           retention-days: 30
           path: |
