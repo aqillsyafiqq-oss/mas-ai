@@ -204,3 +204,38 @@ mod tests {
         assert!(sanitize_citations("General answer",&citations).1.is_empty());
     }
 }
+
+/// Normalize clipboard boundaries, without guessing Google's credential syntax.
+/// Google validates authenticity; these checks only protect transport and storage.
+pub fn normalize_api_key(input: &str) -> Result<&str, String> {
+    let key = input.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}' || c == '\u{200b}');
+    if key.is_empty() { return Err("API key kosong. Tempel kunci dari Google AI Studio.".into()); }
+    if key.len() > 2560 { return Err("API key melebihi batas penyimpanan aman Windows (2560 byte). Pastikan hanya kunci yang disalin.".into()); }
+    if !key.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+        return Err("API key mengandung spasi di tengah, karakter kontrol, atau karakter non-ASCII. Salin hanya nilai kunci dari Google AI Studio.".into());
+    }
+    Ok(key)
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::normalize_api_key;
+    #[test] fn accepts_dummy_google_shape_and_clipboard_boundaries() {
+        let dummy = "AIzaSyDUMMY_example-0123456789_abcdefghijk";
+        assert_eq!(normalize_api_key(dummy).unwrap(), dummy);
+        assert_eq!(normalize_api_key(&format!(" \r\n\u{feff}\u{200b}{dummy}\t\u{a0}")).unwrap(), dummy);
+    }
+    #[test] fn does_not_assume_provider_length_prefix_or_punctuation() {
+        assert!(normalize_api_key("dummy").is_ok());
+        assert!(normalize_api_key("dummy.future/key+with=punctuation:").is_ok());
+        assert!(normalize_api_key(&"d".repeat(300)).is_ok());
+        assert!(normalize_api_key(&"d".repeat(2560)).is_ok());
+        assert!(normalize_api_key(&"d".repeat(2561)).is_err());
+    }
+    #[test] fn rejects_empty_and_transport_unsafe_values_without_echoing_secrets() {
+        for input in ["", " \n\u{feff}", "dummy key", "dummy\r\nInjected: value", "dummy\0key", "dummyé"] {
+            let error = normalize_api_key(input).unwrap_err();
+            assert!(!error.contains("dummy"));
+        }
+    }
+}

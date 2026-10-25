@@ -114,10 +114,8 @@ pub async fn ai_save_config(state: State<'_, AppState>, model: String, free_tier
     }
     if model.is_empty() && free_tier_confirmed { return Err("Pilih model sebelum mengonfirmasi Free Tier.".into()); }
     if let Some(key) = key.filter(|v| !v.is_empty()) {
-        if key.len() < 16 || key.len() > 256 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
-            return Err("Format API key tidak valid. Tempel key tanpa spasi.".into());
-        }
-        save_key(&key)?;
+        let normalized = ai::normalize_api_key(&key)?;
+        save_key(normalized)?;
     }
     if !model.is_empty() {
         let key = read_key()?.ok_or("Simpan API key terlebih dahulu.")?;
